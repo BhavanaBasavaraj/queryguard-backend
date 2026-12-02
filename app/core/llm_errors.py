@@ -8,7 +8,12 @@ cannot help, a human must change configuration).
 from dataclasses import dataclass
 
 
-@dataclass(frozen=True)
+# Not frozen: Python's contextlib assigns __traceback__ when an exception
+# leaves a `with` block, and the provider clients raise this inside
+# OpenTelemetry spans. A frozen dataclass refuses that assignment and the
+# error became FrozenInstanceError, which the router did not catch.
+# eq=False keeps exceptions hashable and compared by identity.
+@dataclass(eq=False)
 class LLMError(Exception):
     """A provider failure with enough structure to act on and to record."""
 
