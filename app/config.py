@@ -32,6 +32,15 @@ class Settings(BaseSettings):
     otel_service_name: str = "queryguard"
     otel_service_version: str = "0.1.0"
     otel_environment: str = "local"
+    # Where spans go. console prints to stdout and needs nothing running;
+    # otlp POSTs them (protobuf over HTTP) to the LogWatch Collector.
+    # console is the default so QueryGuard runs standalone without
+    # export errors; .env sets OTEL_EXPORTER=otlp when LogWatch is up.
+    # 127.0.0.1, not localhost: the Collector port is published on IPv4
+    # only, and localhost can resolve to IPv6 (::1) first.
+    otel_exporter: str = "console"
+    otel_exporter_otlp_endpoint: str = "http://127.0.0.1:4319/v1/traces"
+    otel_exporter_otlp_timeout: float = 5.0
     # Prompt and completion text on spans. Off by default: capturing it
     # would put real content into the telemetry pipeline, which is the
     # thing this service exists to avoid.

@@ -228,8 +228,10 @@ Not implemented. Listed here rather than described as features:
   its own
 - **Audit queue** — audit writes are counted and logged on failure, but not
   queued and retried
-- **OTLP export** — spans currently go to the console exporter; an OTLP
-  exporter to a collector is next
+- **Telemetry durability** — with `OTEL_EXPORTER=otlp`, a batch that cannot
+  reach the LogWatch Collector is dropped, not retried later, so spans from
+  an outage window are lost. Requests are unaffected: export runs on the
+  BatchSpanProcessor's background thread
 - **Semantic caching** — the cache is exact-match; embedding-based
   similarity would let near-identical questions share an entry
 - **Containerizing the app** — `docker-compose.yml` runs the dependencies
@@ -262,7 +264,9 @@ GEMINI_API_KEY=your-gemini-key
 NVIDIA_API_KEY=your-nvidia-key
 # optional
 DYNAMODB_ENDPOINT_URL=http://localhost:8002   # default; empty = real AWS
-OTEL_ENABLED=true                             # console span exporter
+OTEL_ENABLED=true                             # tracing on or off
+OTEL_EXPORTER=console                         # console (stdout) or otlp (LogWatch Collector)
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4319/v1/traces  # used when OTEL_EXPORTER=otlp
 OTEL_CAPTURE_CONTENT=false                    # keep prompt text out of spans
 ```
 

@@ -5,7 +5,8 @@ and exported on a background thread, so ending a span never blocks the
 request that produced it; if the queue fills, spans are dropped rather
 than back-pressuring the caller.
 
-Step 2.1 exports to the console only. The OTLP exporter arrives in 2.3.
+OTEL_EXPORTER chooses where spans go: console (stdout, no network) or
+otlp (OTLP/HTTP to the LogWatch Collector, added in Step 2.3).
 """
 import logging
 import os
@@ -15,11 +16,15 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
 from app.config import settings
 
-logger = logging.getLogger(__name__)
+# Child of the "queryguard" logger, which main.py gives a handler.
+# __name__ would be "app.core.telemetry", outside that tree, and its
+# INFO lines (including which exporter is active) were never shown.
+logger = logging.getLogger("queryguard.telemetry")
 
 _configured = False
 
@@ -48,6 +53,28 @@ class _DropAsgiEvents(SpanExporter):
 
     def force_flush(self, timeout_millis: int = 30_000) -> bool:
         return self._wrapped.force_flush(timeout_millis)
+
+
+def _build_exporter() -> SpanExporter:
+    """The exporter named by settings.otel_exporter.
+
+    An unknown value raises at startup. Falling back to console would
+    look like it worked while LogWatch received nothing.
+    """
+    kind = settings.otel_exporter.strip().lower()
+    if kind == "console":
+        return ConsoleSpanExporter()
+    if kind == "otlp":
+        # Called from the BatchSpanProcessor's background thread, so a
+        # slow or absent Collector delays export, never a request. After
+        # the timeout the batch is dropped and a warning is logged.
+        return OTLPSpanExporter(
+            endpoint=settings.otel_exporter_otlp_endpoint,
+            timeout=settings.otel_exporter_otlp_timeout,
+        )
+    raise ValueError(
+        f"OTEL_EXPORTER must be 'console' or 'otlp', got {settings.otel_exporter!r}"
+    )
 
 
 def setup_tracing() -> None:
@@ -86,14 +113,15 @@ def setup_tracing() -> None:
     # so that slow and failed requests are never the ones dropped.
     provider = TracerProvider(resource=resource, sampler=ALWAYS_ON)
     provider.add_span_processor(
-        BatchSpanProcessor(_DropAsgiEvents(ConsoleSpanExporter()))
+        BatchSpanProcessor(_DropAsgiEvents(_build_exporter()))
     )
 
     trace.set_tracer_provider(provider)
     _configured = True
     logger.info(
-        "tracing enabled: service=%s env=%s exporter=console",
+        "tracing enabled: service=%s env=%s exporter=%s",
         settings.otel_service_name, settings.otel_environment,
+        settings.otel_exporter,
     )
 
 
